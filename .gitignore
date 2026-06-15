@@ -1,0 +1,15 @@
+downloads
+__pycache__
+__init__.py
+tmp/
+data/
+*.zip
+local
+.ipynb_checkpoints
+.env
+final_dataset/
+data/
+test.ipynb
+.vscode/
+venv/
+data_legacy

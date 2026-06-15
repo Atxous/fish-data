@@ -1,0 +1,15 @@
+dataset,coco_file,status,num_images,total_annotations,median_boxes_per_image,median_box_area_pct
+brackish_dataset,annotations_coco_compressed.json,ok,14674,14120,0.0,0.403
+coralscapes,annotations_coco_compressed.json,ok,2075,20849,4,0.033
+deep_vision,annotations_coco_compressed.json,ok,1867,4823,2,4.432
+f4k,annotations_coco_compressed.json,ok,913,3460,3,0.599
+fishclef,annotations_coco.json,ok,14766,23361,1.0,1.582
+kakadu,,no COCO file,,,,
+marine_detect,annotations_coco_compressed.json,ok,19269,37829,1,2.054
+noaa_puget,noaa_puget_compressed_annotations.json,ok,77689,56158,0,0.174
+orange_chromide,annotations_coco_compressed.json,ok,586,10607,18.0,1.445
+project_natick,,no COCO file,,,,
+roboflow_fish,annotations_coco_compressed.json,ok,1350,3142,1.0,7.389
+zebrafish,annotations_coco_compressed.json,ok,2224,6672,3.0,1.226
+viame_fishtrack_train,annotations_coco.json,ok,36747,44426,1,0.767
+viame_fishtrack_val,annotations_coco.json,ok,8947,14866,1,0.905
