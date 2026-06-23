@@ -19,8 +19,15 @@ from datasets.utils import (
     add_dataset_shortname_prefix_to_image_names,
     get_train_images_with_random_splitting,
     save_preview_image,
+    download_file,
+    extract_downloaded_file,
 )
 
+import zipfile_deflate64 as zipfile  # supports Deflate64; same API as zipfile
+
+def _extract_zip(zip_path, dest):
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(dest)
 
 DATASET_SHORTNAME = "kakadu"
 CATEGORIES_FILTER = None
@@ -33,18 +40,39 @@ coco_images_path = processing_dir / settings.images_folder_name
 compressed_annotations_path = processing_dir / "annotations_coco_compressed.json"
 
 
+KAKADU_URL = "https://zenodo.org/records/7250921/files/202210-KakaduFishAI-TrainingData.zip?download=1"
+
 def download_data():
-    """
-    Manual download required. Place the dataset in fish-datasets/data/raw/kakadu/
-    """
     download_path = settings.raw_dir / DATASET_SHORTNAME
-    if download_path.exists() and any(download_path.iterdir()):
+    download_path.mkdir(parents=True, exist_ok=True)
+
+    expected_json = download_path / "KakaduFishAI_boundingbox.json"
+    if expected_json.exists():
         print("Data already downloaded")
         return
-    raise NotImplementedError(
-        "Manual download required. Place the dataset in "
-        f"{download_path}"
-    )
+
+    zip_path = download_path / "kakadu.zip"
+    if not zip_path.exists():
+        print("Downloading KakaduFishAI (~several GB) from Zenodo...")
+        download_file(KAKADU_URL, zip_path)
+    print("Extracting...")
+    _extract_zip(zip_path, download_path)
+
+    # The zip may extract into a nested folder and the COCO json may be named
+    # differently
+    if not expected_json.exists():
+        jsons = list(download_path.rglob("*.json"))
+        coco = next(
+            (p for p in jsons
+             if "annotations" in json.loads(p.read_text())), None
+        )
+        if coco is None:
+            raise FileNotFoundError(f"No COCO json found under {download_path}")
+        shutil.move(str(coco), str(expected_json))
+        # flatten images up to the raw root if they extracted into a subdir
+        for img in download_path.rglob("*.jpg"):
+            if img.parent != download_path:
+                shutil.move(str(img), str(download_path / img.name))
 
 
 def clean_annotations():

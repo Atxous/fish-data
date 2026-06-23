@@ -24,7 +24,17 @@ from datasets.utils import (
     add_dataset_shortname_prefix_to_image_names,
     save_preview_image,
 )
+import xml.etree.ElementTree as ET
 
+def remove_empty_annotations(annotations_dir):
+    """from_pascal_voc chokes on VOC files with no <object>; Project Natick
+    is mostly background frames. Drop the empties so only annotated frames load."""
+    removed = 0
+    for xml_path in Path(annotations_dir).glob("*.xml"):
+        if ET.parse(xml_path).getroot().find("object") is None:
+            xml_path.unlink()
+            removed += 1
+    print(f"Removed {removed} empty annotation files")
 
 DATASET_SHORTNAME = "project_natick"
 DATA_URL = "https://github.com/microsoft/Project_Natick_Analysis/releases/download/annotated_data/data_release.zip"
@@ -91,6 +101,7 @@ def main():
     annotations_path = dataset_path / "Annotations"
 
     add_extension_to_filename(annotations_path)
+    remove_empty_annotations(annotations_path)
 
     dataset = sv.DetectionDataset.from_pascal_voc(
         images_directory_path=str(images_path),

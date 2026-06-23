@@ -36,21 +36,35 @@ compressed_annotations_path = processing_dir / "annotations_coco_compressed.json
 images_path = processing_dir / "JPEGImages"
 
 
+import requests
+
+TORSI_COLLECTION = "csiro:64913"   # DOI 10.25919/a90r-4962
+DAP_BASE = "https://data.csiro.au/dap/ws/v2"
+
 def download_data():
-    """
-    The dataset can't be downloaded programmatically.
-    Please download it from: https://data.csiro.au/collection/64913
-    """
     download_path = settings.raw_dir / DATASET_SHORTNAME
-    print(f"Checking if data is already downloaded in {download_path}")
-    if download_path.exists():
+    if (download_path / "data" / "instances.json").exists():
         print("Data already downloaded")
         return
-    else:
-        raise NotImplementedError(
-            "The dataset can't be downloaded programmatically. "
-            "Please download it from: https://data.csiro.au/collection/64913"
-        )
+    download_path.mkdir(parents=True, exist_ok=True)
+
+    meta = requests.get(f"{DAP_BASE}/collections/{TORSI_COLLECTION}",
+                        headers={"Accept": "application/json"}).json()
+    files_url = meta["data"] # collection's file-listing endpoint
+    files = requests.get(files_url, headers={"Accept": "application/json"}).json()
+
+    for f in files["file"]: # each entry: {"filename","path","link":{"href":...}}
+        rel = Path(f.get("path", "")) / f["filename"]
+        dest = download_path / "data" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            continue
+        
+        with requests.get(f["link"]["href"], stream=True) as r:
+            r.raise_for_status()
+            with open(dest, "wb") as out:
+                for chunk in r.iter_content(1 << 20):
+                    out.write(chunk)
 
 
 def adjust_path():

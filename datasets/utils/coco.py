@@ -35,6 +35,10 @@ def compress_annotations_to_single_category(
     # Filter annotations to only include the ones in the categories_filter list
     new_annotations = []
     for annotation in coco_data["annotations"]:
+        annotation.setdefault("iscrowd", 0)
+        if "area" not in annotation:
+            x, y, w, h = annotation["bbox"]
+            annotation["area"] = float(w) * float(h)
         # Annotation ids in COCO are 1-indexed but list indices are 0-indexed
         category_index = annotation["category_id"] - 1
         annotation_category = coco_data["categories"][category_index]

@@ -23,6 +23,8 @@ from datasets.utils import (
     save_preview_image,
 )
 
+import sys
+
 
 DATASET_SHORTNAME = "fathomnet"
 CATEGORIES_FILTER = None
@@ -70,16 +72,11 @@ def download_data(data_dir: Path):
     images_path.mkdir(exist_ok=True, parents=True)
 
     cmd = [
-        "fathomnet-generate",
-        "-v",
-        "--format",
-        "coco",
-        "--concepts-file",
-        str(fish_concepts_file),
-        "--output",
-        str(data_dir),
-        "--img-download",
-        str(images_path),
+        sys.executable, str(Path(__file__).parent / "_fathomnet_patched.py"),
+        "-v", "--format", "coco",
+        "--concepts-file", str(fish_concepts_file),
+        "--output", str(data_dir),
+        "--img-download", str(images_path)
     ]
 
     print(f"Running command: {' '.join(cmd)}")

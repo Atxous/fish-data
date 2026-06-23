@@ -31,8 +31,10 @@ settings = Settings()
 
 
 def download_data(data_dir: Path):
-    if data_dir.exists():
-        print(f"Data already exists: {data_dir}")
+    # Check if the specific inner json file exists instead of just the root directory
+    expected_json = data_dir / "mit_river_herring" / "mit_sea_grant_river_herring.json"
+    if expected_json.exists():
+        print(f"Data already exists and is unzipped: {data_dir}")
         return
 
     data_dir.mkdir(exist_ok=True, parents=True)
