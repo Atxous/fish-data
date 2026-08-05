@@ -1,0 +1,19 @@
+model: video_mask2former
+data_config: configs/data_config_deepfish.yaml
+checkpoint: facebook/mask2former-swin-tiny-coco-instance
+output_dir: runs/deepfish_seg
+
+mask_loss: segmentation # per pixel BCE + dice on deepfish's real polygons, true fish shape not a box
+
+clip: # overrides the data config window, deepfish frames are labelled independently
+  frames_before: 1
+  frames_after: 1
+
+epochs: 30
+batch_size: 4
+num_workers: 4
+lr: 1.0e-4
+backbone_lr_factor: 0.1
+weight_decay: 0.05
+grad_clip: 1.0
+score_threshold: 0.5

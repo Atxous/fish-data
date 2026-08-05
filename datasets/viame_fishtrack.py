@@ -57,56 +57,55 @@ def timestamp_to_milliseconds(timestamp_str: str) -> int:
     return total_milliseconds
 
 
-def extract_frame(
-    frames_path: Path, video_path: Path, timestamp_str: str, frame_id: str
-):
-    """Extract a frame from a video at the specified timestamp."""
-    filename = f"{frame_id}.jpg"
-    output_path = frames_path / filename
+def _timestamp_to_frame_index(timestamp_str: str, fps: float) -> int:
+    """Map an HH:MM:SS.ffffff timestamp to a 0-based frame index."""
+    return int(round(timestamp_to_milliseconds(timestamp_str) / 1000.0 * fps))
+
+
+def _row_bbox(row: pd.Series):
+    """Return [xmin, ymin, width, height] from a VIAME annotation row."""
+    xmin = float(row["4-7: Img-bbox(TL_x"])
+    ymin = float(row["TL_y"])
+    xmax = float(row["BR_x"])
+    ymax = float(row["BR_y)"])
+    return [xmin, ymin, xmax - xmin, ymax - ymin]
+
+
+def extract_video_frames_sequential(
+    cap: "cv2.VideoCapture", needed: dict, frames_path: Path
+) -> dict:
+    """Extract many frames in a SINGLE linear decode pass.
+
+    needed maps {frame_index: set(frame_id, ...)}. We grab() cheaply through
+    the stream and only retrieve()/decode at target indices, instead of seeking
+    (cap.set(POS_MSEC)) once per frame — which re-decodes from a keyframe every
+    time. With ~5.8k target frames in a camera, per-frame seeking took ~20 min
+    (and stalled); one linear pass is far faster.
+
+    Returns {frame_id: (filename, height, width)} for frames obtained."""
     frames_path.mkdir(parents=True, exist_ok=True)
+    result = {}
+    if not needed:
+        return result
 
-    milliseconds = timestamp_to_milliseconds(timestamp_str)
-    cap = cv2.VideoCapture(str(video_path))
-    cap.set(cv2.CAP_PROP_POS_MSEC, milliseconds)
-    ret, frame = cap.read()
-    if not ret:
-        raise ValueError(
-            f"Failed to read frame {frame_id} from {video_path} at {timestamp_str}"
-        )
-
-    height, width, _ = frame.shape
-    if not output_path.exists():
-        cv2.imwrite(str(output_path), frame)
-
-    cap.release()
-    return filename, height, width
-
-
-def get_frame_from_video(
-    row: pd.Series,
-    video_path: Path,
-    output_frames_path: Path,
-    coco_data: dict,
-    image_ids: set,
-):
-    """Extract frame from video and add to COCO dataset."""
-    frame_timestamp = row["2: Video or Image Identifier"]
-    frame_id = build_image_id(video_path, frame_timestamp)
-
-    if frame_id not in image_ids:
-        image_ids.add(frame_id)
-        image_filename, image_height, image_width = extract_frame(
-            output_frames_path, video_path, frame_timestamp, frame_id
-        )
-        coco_data["images"].append(
-            {
-                "id": frame_id,
-                "file_name": str(image_filename),
-                "height": image_height,
-                "width": image_width,
-            }
-        )
-    return frame_id
+    max_idx = max(needed)
+    pos = 0
+    while pos <= max_idx:
+        if not cap.grab():
+            break
+        fids = needed.get(pos)
+        if fids:
+            ok, frame = cap.retrieve()
+            if ok:
+                height, width, _ = frame.shape
+                for fid in fids:
+                    filename = f"{fid}.jpg"
+                    out = frames_path / filename
+                    if not out.exists():
+                        cv2.imwrite(str(out), frame)
+                    result[fid] = (filename, height, width)
+        pos += 1
+    return result
 
 
 def get_frame_from_images(
@@ -133,7 +132,12 @@ def get_frame_from_images(
         coco_data["images"].append(
             {
                 "id": frame_id,
-                "file_name": str(new_frame_path),
+                # basename only -- COCO file_name is resolved against the images
+                # directory, so a full path here doubles the prefix and makes the
+                # image unloadable. This branch (image-sequence sources such as
+                # IFREMER-DropCam and PIFSC-MOUSS) stranded 1262 val images and
+                # the 4209 annotations on them; the video branch below was fine.
+                "file_name": frame_id,
                 "height": height,
                 "width": width,
             }
@@ -162,53 +166,90 @@ def viame_to_coco(camera_path: Path, images_dir: Path, coco_data: dict):
     output_frames_path = images_dir
     output_frames_path.mkdir(parents=True, exist_ok=True)
 
-    image_ids = set()
-    annotation_id = 1
-
-    for index, row in df.iterrows():
-        if TESTING and index > 100:
-            break
-
+    def _row_species_ok(row):
         species = row["10-11+: Repeated Species"]
         if species not in all_species:
             all_species.add(species)
             print(f"Processing species: {species}")
-        if not pd.notna(species) or _is_non_fish(species):
-            print(f"Skipping row because of non-fish category: {species}")
-            continue
+        return pd.notna(species) and not _is_non_fish(species)
 
+    if is_video:
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            print(f"Could not open video {video_path}; skipping camera.")
+            return
         try:
-            if is_video:
-                frame_id = get_frame_from_video(
-                    row, video_path, output_frames_path, coco_data, image_ids
-                )
-            else:
-                frame_id = get_frame_from_images(
-                    row, camera_path, output_frames_path, coco_data, image_ids
-                )
+            fps = cap.get(cv2.CAP_PROP_FPS) or 29.97
+
+            # Pass 1: collect the frames we need and the annotations, without
+            # touching the video decoder yet.
+            needed = {}           # frame_index -> set(frame_id)
+            pending = []          # (frame_id, bbox)
+            for index, row in df.iterrows():
+                if TESTING and index > 100:
+                    break
+                if not _row_species_ok(row):
+                    continue
+                ts = row["2: Video or Image Identifier"]
+                frame_id = build_image_id(video_path, ts)
+                try:
+                    bbox = _row_bbox(row)
+                except Exception as e:
+                    print(f"Error parsing bbox on row {index}: {e}")
+                    continue
+                needed.setdefault(_timestamp_to_frame_index(ts, fps), set()).add(frame_id)
+                pending.append((frame_id, bbox))
+
+            # Pass 2: one linear decode pass over the video.
+            dims = extract_video_frames_sequential(cap, needed, output_frames_path)
+        finally:
+            cap.release()
+
+        # Pass 3: emit COCO images/annotations for frames actually obtained.
+        for fid, (filename, h, w) in dims.items():
+            coco_data["images"].append(
+                {"id": fid, "file_name": str(filename), "height": h, "width": w}
+            )
+        annotation_id = len(coco_data["annotations"]) + 1
+        for frame_id, bbox in pending:
+            if frame_id not in dims:
+                continue
+            coco_data["annotations"].append(
+                {
+                    "id": annotation_id,
+                    "image_id": frame_id,
+                    "category_id": 1,
+                    "bbox": bbox,
+                    "area": bbox[2] * bbox[3],
+                    "iscrowd": 0,
+                }
+            )
+            annotation_id += 1
+        return
+
+    # image (png) camera: extract per row (no video seeking involved)
+    image_ids = set()
+    annotation_id = len(coco_data["annotations"]) + 1
+    for index, row in df.iterrows():
+        if TESTING and index > 100:
+            break
+        if not _row_species_ok(row):
+            continue
+        try:
+            frame_id = get_frame_from_images(
+                row, camera_path, output_frames_path, coco_data, image_ids
+            )
+            bbox = _row_bbox(row)
         except Exception as e:
             print(f"Error processing row {index}: {e}")
             continue
-
-        bbox_cols = ["4-7: Img-bbox(TL_x", "TL_y", "BR_x", "BR_y)"]
-        assert all(col in row.index for col in bbox_cols)
-        assert not any(pd.isna(row[col]) for col in bbox_cols)
-
-        xmin = float(row["4-7: Img-bbox(TL_x"])
-        ymin = float(row["TL_y"])
-        xmax = float(row["BR_x"])
-        ymax = float(row["BR_y)"])
-
-        width = xmax - xmin
-        height = ymax - ymin
-
         coco_data["annotations"].append(
             {
                 "id": annotation_id,
                 "image_id": frame_id,
                 "category_id": 1,
-                "bbox": [xmin, ymin, width, height],
-                "area": width * height,
+                "bbox": bbox,
+                "area": bbox[2] * bbox[3],
                 "iscrowd": 0,
             }
         )
@@ -218,7 +259,11 @@ def viame_to_coco(camera_path: Path, images_dir: Path, coco_data: dict):
 def download_data_and_build_coco_dataset(
     raw_data_download_path: Path, coco_dataset_path: Path, data_url: str
 ) -> Tuple[Path, Path]:
-    """Downloads VIAME dataset and builds a COCO dataset."""
+    """Downloads VIAME dataset and builds a COCO dataset.
+
+    Each camera is checkpointed to _camera_checkpoints/<name>.json after it is
+    processed, so a re-run (this dataset is large and frame extraction is slow)
+    resumes from where it left off instead of re-extracting every video."""
     downloaded_data_path = download_and_extract(
         raw_data_download_path, data_url, DATASET_SHORTNAME
     )
@@ -227,14 +272,32 @@ def download_data_and_build_coco_dataset(
     coco_data = {"images": [], "annotations": [], "categories": [fish_category]}
 
     images_output_path = coco_dataset_path / "JPEGImages"
-    images_output_path.mkdir()
+    images_output_path.mkdir(parents=True, exist_ok=True)
+    checkpoint_dir = coco_dataset_path / "_camera_checkpoints"
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
-    for camera_path in downloaded_data_path.glob("*"):
-        print(f"Processing camera: {camera_path}...")
+    for camera_path in sorted(downloaded_data_path.glob("*")):
         if not camera_path.is_dir():
             continue
-        viame_to_coco(camera_path, images_output_path, coco_data)
+        checkpoint = checkpoint_dir / f"{camera_path.name}.json"
+        if checkpoint.exists():
+            with open(checkpoint) as f:
+                cam = json.load(f)
+            print(f"Resuming camera {camera_path.name} from checkpoint "
+                  f"({len(cam['images'])} images)")
+        else:
+            print(f"Processing camera: {camera_path}...")
+            cam = {"images": [], "annotations": []}
+            viame_to_coco(camera_path, images_output_path, cam)
+            with open(checkpoint, "w") as f:
+                json.dump(cam, f)
+        coco_data["images"].extend(cam["images"])
+        coco_data["annotations"].extend(cam["annotations"])
         print(f"Images loaded in coco dataset: {len(coco_data['images'])}")
+
+    # Annotation ids restart at 1 in each camera; renumber to be globally unique.
+    for new_id, ann in enumerate(coco_data["annotations"], start=1):
+        ann["id"] = new_id
 
     annotations_path = coco_dataset_path / "annotations_coco.json"
     with open(annotations_path, "w") as f:

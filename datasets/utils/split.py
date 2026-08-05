@@ -1,5 +1,7 @@
 import json
+import os
 import random
+import re
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -8,6 +10,17 @@ from datasets.settings import Settings
 
 
 settings = Settings()
+
+
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """Hardlink src -> dst to avoid duplicating image bytes (the images are
+    read-only in this pipeline, so a hardlink is safe and uses no extra disk).
+    Falls back to a real copy if hardlinking isn't possible (e.g. the source
+    and destination are on different filesystems)."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
 
 
 def split_coco_dataset_into_train_validation(
@@ -93,10 +106,10 @@ def split_coco_dataset_into_train_validation(
         target_image_ids.add(image["id"])
         target_coco["images"].append(image)
 
-        # only copy if the target image does not exist
+        # only link if the target image does not exist
         if not target_image_path.exists():
-            print(f"Copying image {i} of {len(coco_data.get('images', []))}", end="\r")
-            shutil.copy2(source_image_path, target_image_path)
+            print(f"Linking image {i} of {len(coco_data.get('images', []))}", end="\r")
+            _link_or_copy(source_image_path, target_image_path)
 
     print()
 
@@ -131,10 +144,54 @@ def split_coco_dataset_into_train_validation(
     )
 
 
+def get_train_images_by_contiguous_blocks(
+    images_path: Path, block_size: int = 500, hold_out_every: int = 5, offset: int = 2
+) -> list[str]:
+    """Train filenames for a dataset that is one continuous recording.
+
+    Some sources ship a single unbroken sequence of frames with no camera,
+    deployment or video id to group on -- kakadu (kakadu_0.jpg ... kakadu_44111),
+    fjordfish and project_natick are all like this. Splitting those frames at
+    random is the worst thing you can do: neighbouring frames are near-identical,
+    so ~95% of val frames end up sitting directly between two train frames and
+    val stops measuring generalization at all.
+
+    Instead, order the frames by their trailing number, cut them into blocks, and
+    hold out every Nth block whole. Only the two frames at each block boundary
+    are adjacent across the split, so leakage drops from ~95% to ~1%, while
+    holding out blocks spread through the recording (rather than one contiguous
+    tail) keeps val representative of the whole sequence.
+
+    Defaults hold out one block in five, i.e. the configured 20% val ratio.
+    """
+    all_images = [
+        image
+        for image in images_path.glob("*")
+        if image.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp", ".tiff"}
+    ]
+
+    def order(image: Path):
+        numbers = re.findall(r"\d+", image.stem)
+        # trailing number is the frame counter; the name itself breaks ties so
+        # the order never depends on the filesystem's listing order
+        return (int(numbers[-1]) if numbers else 0, image.name)
+
+    all_images.sort(key=order)
+    return [
+        image.name
+        for index, image in enumerate(all_images)
+        if (index // block_size) % hold_out_every != offset
+    ]
+
+
 def get_train_images_with_random_splitting(images_path: Path) -> list[str]:
     """
     Randomly split images into train/val sets using the configured ratio.
     Returns list of image filenames that should be in the train set.
+
+    NOTE: only correct for datasets of independent stills. If the images are
+    frames of a continuous recording, use get_train_images_by_contiguous_blocks
+    instead -- see the leakage discussion there.
     """
     all_images = list(images_path.glob("*"))
     image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tiff"}

@@ -7,10 +7,12 @@ Categories kept: All (all are fish)
 
 import csv
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Set
 
+from PIL import Image
 from sklearn.model_selection import train_test_split
 
 from datasets.settings import Settings
@@ -36,6 +38,16 @@ def download_data(download_path: Path):
     download_and_extract(
         download_path, DATA_URL, DATASET_SHORTNAME, CompressionType.ZIP
     )
+
+
+def get_image_size(image_path: Path):
+    """(width, height) of an image, or (None, None) if it isn't readable."""
+    try:
+        with Image.open(image_path) as image:
+            return image.size
+    except Exception as error:
+        print(f"Could not read size of {image_path}: {error}")
+        return None, None
 
 
 def csvs_to_coco(download_dir: Path, csv_files, images_path, output_json):
@@ -76,11 +88,18 @@ def csvs_to_coco(download_dir: Path, csv_files, images_path, output_json):
                 height = ymax - ymin
 
                 if file_name not in images:
+                    # Read the real size instead of writing None. Most COCO
+                    # loaders (detectron2, mmdet, ultralytics, pycocotools)
+                    # divide by image width/height to normalize boxes and raise
+                    # on None; only torchvision survives, because it opens the
+                    # file itself. Note these are the IMAGE dimensions and must
+                    # not shadow the box width/height computed above.
+                    image_width, image_height = get_image_size(images_path / file_name)
                     images[file_name] = {
                         "id": image_id,
                         "file_name": file_name,
-                        "width": None,
-                        "height": None,
+                        "width": image_width,
+                        "height": image_height,
                     }
                     image_id += 1
 
@@ -138,11 +157,20 @@ def create_coco_dataset(download_dir: Path, images_path: Path, annotations_path:
     return images_path, annotations_path
 
 
+def deployment_of(image_name: str) -> str:
+    """Deployment id, the leading station token of a frame name.
+
+    The two capture years delimit differently -- 2018 uses '_'
+    (ST1_47-20180503155721325.jpg) and 2017 uses '-'
+    (ST035-274-20170522065939549.jpg) -- so splitting on '_' alone left every
+    2017 frame as its own deployment. That silently turned the 2017 half into a
+    per-frame random split and put 21 of 24 val deployments into train as well.
+    """
+    return re.split(r"[-_]", Path(image_name).stem)[0]
+
+
 def get_unique_deployments(image_folder: Path) -> Set:
-    deployments = set()
-    for image_path in image_folder.glob("*.jpg"):
-        deployments.add(image_path.stem.split("_")[0])
-    return deployments
+    return {deployment_of(image_path.name) for image_path in image_folder.glob("*.jpg")}
 
 
 def get_list_of_deployments_to_include_in_train_set(image_folder: Path) -> list[str]:
@@ -182,7 +210,7 @@ def main():
     # 4. SPLIT
     train_deployments = get_list_of_deployments_to_include_in_train_set(coco_images_path)
     should_the_image_be_included_in_train_set = (
-        lambda image_path: Path(image_path).stem.split("_")[0] in train_deployments
+        lambda image_path: deployment_of(image_path) in train_deployments
     )
 
     train_dataset_path = (

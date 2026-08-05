@@ -40,7 +40,7 @@ Take them from `datasets/settings.py`
 
 ## Datasets
 
-**Complete datasets**: brackish, coralscapes, deep_vision, deepfish, f4k, fathomnet, fishclef, kakadu, marine_detect, mit_river_herring, noaa_puget, orange_chromide, project_natick, roboflow_fish, torsi, viame_fishtrack, zebrafish.
+**Complete datasets**: brackish, coralscapes, deep_vision, deepfish, f4k, fathomnet, fishclef, fishtrac, fjordfish, jedi, kakadu, marine_detect, mft25, mit_river_herring, nmarine, noaa_fitw, noaa_puget, obsea, orange_chromide, pomerfish, project_natick, roboflow_fish, salmon_computer_vision, torsi, viame_fishtrack, whoi_caribbean_reef_fish, zebrafish.
 
 See [DATASETS.md](DATASETS.md) for per-dataset processing details including source URLs, download instructions, annotation formats, category filters, and split logic.
 

@@ -1,17 +1,15 @@
 """
-Marine Detect Dataset (FishInv + Megafauna)
-Source: Roboflow (two separate datasets merged)
-Split logic: By original dataset split suffix in filename (train/valid/test)
-Categories kept: turtle, ray, shark, bolbometopon_muricatum, chaetodontidae,
-    cheilinus_undulatus, cromileptes_altivelis, fish, haemulidae, lutjanidae,
-    muraenidae, scaridae, serranidae
+Marine Detect Dataset (FishInv only)
+Source: Orange-OpenSource marine-detect (https://github.com/Orange-OpenSource/marine-detect)
+Split logic: By original dataset split suffix in filename (train / valid / test)
+Categories kept: bolbometopon_muricatum, chaetodontidae, cheilinus_undulatus,
+    cromileptes_altivelis, fish, haemulidae, lutjanidae, muraenidae, scaridae,
+    serranidae
 
-This script downloads, merges and processes two datasets:
-Marine Detect FishInv and Marine Detect Megafauna.
-These were merged as many common images had annotations split between the two.
+The project publishes two datasets, FishInv and MegaFauna. Only FishInv is used
+here -- see WHY MEGAFAUNA IS EXCLUDED below.
 
-Manual download required: download both datasets from Roboflow and place them
-in fish-datasets/data/raw/marine_detect/
+The FishInv zip downloads automatically from the project's public Azure blob.
 """
 
 import json
@@ -29,14 +27,22 @@ from datasets.utils import (
     copy_images_to_processing,
     add_dataset_shortname_prefix_to_image_names,
     save_preview_image,
+    download_file,
+    extract_downloaded_file,
+    CompressionType,
 )
 
 
 DATASET_SHORTNAME = "marine_detect"
+# "turtle" was in here: sea turtles are reptiles, and it was 2977 boxes (7.9% of
+# this dataset) telling the detector a turtle is a fish. "ray" and "shark" were
+# also in here; they are cartilaginous fish and would stay, but they are
+# MegaFauna's class names and FishInv (see its data.yaml) has no elasmobranch
+# class at all, so keeping them would only be noise.
 CATEGORIES_FILTER = [
-    "turtle", "ray", "shark", "bolbometopon_muricatum", "chaetodontidae",
-    "cheilinus_undulatus", "cromileptes_altivelis", "fish", "haemulidae",
-    "lutjanidae", "muraenidae", "scaridae", "serranidae",
+    "bolbometopon_muricatum", "chaetodontidae", "cheilinus_undulatus",
+    "cromileptes_altivelis", "fish", "haemulidae", "lutjanidae", "muraenidae",
+    "scaridae", "serranidae",
 ]
 
 settings = Settings()
@@ -47,27 +53,84 @@ compressed_annotations_path = processing_dir / "annotations_coco_compressed.json
 images_path = processing_dir / "JPEGImages"
 
 
-def download_data():
-    """
-    Manual download required. Download both Marine Detect FishInv and
-    Marine Detect Megafauna from Roboflow and place in:
-    fish-datasets/data/raw/marine_detect/
-    """
-    download_path = settings.raw_dir / DATASET_SHORTNAME
-    if download_path.exists() and any(download_path.iterdir()):
-        print("Data already downloaded")
+# Direct download link published by the Marine Detect project
+# (https://github.com/Orange-OpenSource/marine-detect). Azure blob SAS URL,
+# valid until 2099. YOLO-format (class cx cy w h, normalized) train/valid/test.
+FISHINV_URL = (
+    "https://stpubtenakanclyw.blob.core.windows.net/marine-detect/FishInv-dataset.zip"
+    "?sv=2022-11-02&ss=bf&srt=co&sp=rltf&se=2099-12-31T18:55:46Z&st=2025-02-03T10:55:46Z"
+    "&spr=https,http&sig=w%2FTQzrECsYsjtkBXNnnuFtn%2BC06PkjgLxDgRw%2FaUUKI%3D"
+)
+
+# WHY MEGAFAUNA IS EXCLUDED -- please read before adding it back.
+#
+# 1. MegaFauna is annotated for ray/shark/turtle ONLY. Its 7412 own images have
+#    every bony fish left unlabelled, and 802 of them contain no elasmobranch at
+#    all, so they enter training as "empty" frames -- roughly half of which hold
+#    large, obvious fish. A source annotated for a single taxon cannot be made
+#    correct for a single-class "fish" detector; there is no filter that recovers
+#    the missing boxes.
+# 2. It also overlaps FishInv: 971 basenames are shared and all 971 pairs are
+#    byte-identical images. Merging the two emitted each of those pictures twice,
+#    with its labels split between the copies (604 labelled only on the FishInv
+#    side, 200 only on the MegaFauna side, 141 partially on both), so the same
+#    picture appeared once annotated and once as a false negative. Worse, 697 of
+#    the 971 are filed under different original splits by the two sources, which
+#    put the same image in BOTH train and val.
+#
+# Dropping MegaFauna removes every duplicate and every train/val leak at once.
+
+
+def _find_split_root(search_dir: Path) -> Path:
+    """Find the directory that directly contains the train/valid splits.
+
+    The zip extracts to notebooks/datasets/<Name>Split/{train,valid,test}/...
+    so we search rather than hardcode the nested path."""
+    candidates = [search_dir] + [p for p in search_dir.rglob("*") if p.is_dir()]
+    for cand in candidates:
+        if (cand / "train" / "images").is_dir() and (cand / "valid" / "images").is_dir():
+            return cand
+    raise FileNotFoundError(f"No train/valid/images split dir found under {search_dir}")
+
+
+def _download_and_arrange(url: str, target_dir: Path, zip_name: str):
+    """Download one Marine Detect zip and lay it out as
+    target_dir/{train,valid,test}/{images,labels}."""
+    if (target_dir / "train" / "images").is_dir():
+        print(f"{target_dir.name} already present, skipping download.")
         return
-    raise NotImplementedError(
-        "Manual download required. Download both Marine Detect FishInv and "
-        "Marine Detect Megafauna from Roboflow and place in: "
-        f"{download_path}"
-    )
+
+    download_root = target_dir.parent
+    zip_path = download_root / zip_name
+    if not zip_path.exists():
+        download_file(url, zip_path)
+
+    extract_dir = download_root / f"_extract_{target_dir.name}"
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    # extract_downloaded_file deletes the zip once extracted.
+    extract_downloaded_file(zip_path, extract_dir, CompressionType.ZIP)
+
+    split_root = _find_split_root(extract_dir)
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    shutil.move(str(split_root), str(target_dir))
+    shutil.rmtree(extract_dir, ignore_errors=True)
+    print(f"Arranged {target_dir.name} at {target_dir}")
 
 
-def merge_files(root_dir, dataset_name, images_dir, labels_dir):
+def download_data():
+    """Download the FishInv dataset and arrange it under
+    data/raw/marine_detect/fishinv/."""
+    download_path = settings.raw_dir / DATASET_SHORTNAME
+    download_path.mkdir(parents=True, exist_ok=True)
+    _download_and_arrange(FISHINV_URL, download_path / "fishinv", "FishInv-dataset.zip")
+
+
+def merge_files(root_dir, images_dir, labels_dir):
     """
-    Merges images and labels from train, valid, and test directories,
-    adding dataset-specific suffixes. Skips OzFish images.
+    Merges images and labels from train, valid, and test directories into one
+    flat pair of folders, tagging each filename with the split it came from so
+    dataset_splitting() can recover it. Skips OzFish images.
     """
     datasets = [("train", "train"), ("valid", "valid"), ("test", "test")]
 
@@ -89,7 +152,7 @@ def merge_files(root_dir, dataset_name, images_dir, labels_dir):
                     continue
                 if file.lower().endswith(('.jpg', '.jpeg', '.png')):
                     name, ext = os.path.splitext(file)
-                    new_filename = f"{dataset_name}_{name}_{suffix}{ext}"
+                    new_filename = f"{name}_{suffix}{ext}"
                     shutil.copy2(os.path.join(img_src, file), os.path.join(images_dir, new_filename))
 
         if os.path.exists(lbl_src):
@@ -100,7 +163,7 @@ def merge_files(root_dir, dataset_name, images_dir, labels_dir):
                 if file.lower().endswith('.txt'):
                     label_path = os.path.join(lbl_src, file)
                     name, ext = os.path.splitext(file)
-                    new_filename = f"{dataset_name}_{name}_{suffix}{ext}"
+                    new_filename = f"{name}_{suffix}{ext}"
 
                     with open(label_path, 'r') as label_file:
                         if not label_file.read().strip():
@@ -113,7 +176,14 @@ def merge_files(root_dir, dataset_name, images_dir, labels_dir):
 
 
 def convert_to_coco(image_dir, label_dir, output_json, categories):
-    """Converts annotation text files into a COCO format JSON."""
+    """Convert YOLO label text files into a COCO format JSON.
+
+    The Marine Detect labels are standard normalized YOLO: "class cx cy w h"
+    with every coordinate in [0, 1]. The previous implementation read them as
+    absolute corner coordinates ("x_min y_min x_max y_max"), which produced
+    negative/garbage boxes. Here we convert center-form normalized boxes to
+    COCO pixel boxes [x, y, w, h] using the image's real dimensions.
+    """
     coco_data = {
         "info": {"description": "Dataset in COCO format", "version": "1.0", "year": 2025},
         "images": [],
@@ -121,10 +191,12 @@ def convert_to_coco(image_dir, label_dir, output_json, categories):
         "categories": categories,
     }
 
+    n_cats = len(categories)
     image_id = 0
     annotation_id = 0
+    skipped_unreadable = 0
 
-    for image_file in os.listdir(image_dir):
+    for image_file in sorted(os.listdir(image_dir)):
         if not image_file.lower().endswith(('.jpg', '.jpeg', '.png')):
             continue
 
@@ -133,8 +205,14 @@ def convert_to_coco(image_dir, label_dir, output_json, categories):
         annotation_file = os.path.splitext(image_name)[0] + ".txt"
         annotation_path = os.path.join(label_dir, annotation_file)
 
-        with Image.open(image_path) as img:
-            width, height = img.size
+        # Some downloads contain 0-byte / truncated images; skip rather than crash.
+        try:
+            with Image.open(image_path) as img:
+                width, height = img.size
+        except Exception as e:
+            print(f"  skipping unreadable image {image_name}: {e}")
+            skipped_unreadable += 1
+            continue
 
         coco_data["images"].append({
             "id": image_id,
@@ -150,15 +228,29 @@ def convert_to_coco(image_dir, label_dir, output_json, categories):
                     if len(parts) != 5:
                         continue
 
-                    class_id, x_min, y_min, x_max, y_max = map(float, parts)
-                    bbox = [x_min, y_min, x_max - x_min, y_max - y_min]
+                    class_id, cx, cy, bw, bh = map(float, parts)
+                    class_id = int(class_id)
+                    if class_id < 0 or class_id >= n_cats:
+                        continue
+
+                    # normalized YOLO center form -> COCO pixel [x, y, w, h]
+                    x = (cx - bw / 2) * width
+                    y = (cy - bh / 2) * height
+                    w = bw * width
+                    h = bh * height
+                    x = max(0.0, min(x, width))
+                    y = max(0.0, min(y, height))
+                    w = max(0.0, min(w, width - x))
+                    h = max(0.0, min(h, height - y))
+                    if w <= 0 or h <= 0:
+                        continue
 
                     coco_data["annotations"].append({
                         "id": annotation_id,
                         "image_id": image_id,
-                        "category_id": int(class_id),
-                        "bbox": bbox,
-                        "area": bbox[2] * bbox[3],
+                        "category_id": class_id,
+                        "bbox": [x, y, w, h],
+                        "area": w * h,
                         "iscrowd": 0,
                     })
                     annotation_id += 1
@@ -168,22 +260,26 @@ def convert_to_coco(image_dir, label_dir, output_json, categories):
     with open(output_json, "w") as json_file:
         json.dump(coco_data, json_file, indent=4)
 
-    print(f"COCO annotations saved to {output_json}")
+    print(f"COCO annotations saved to {output_json}: {len(coco_data['images'])} images, "
+          f"{len(coco_data['annotations'])} boxes, {skipped_unreadable} unreadable skipped")
 
 
-def create_coco_datasets():
-    """Create COCO datasets from both FishInv and Megafauna."""
+def create_coco_dataset():
+    """Flatten FishInv's train/valid/test folders and convert them to one COCO file."""
     raw_dir = settings.raw_dir / DATASET_SHORTNAME
-    images_dir = str(raw_dir / "images")
-    labels_dir = str(raw_dir / "labels")
+    # Deliberately not "images"/"labels": those names hold the old two-source
+    # merge, which must not be reused now that MegaFauna is excluded.
+    images_dir = str(raw_dir / "fishinv_images")
+    labels_dir = str(raw_dir / "fishinv_labels")
+    fishinv_json = raw_dir / "fishinv_annotations.json"
 
-    fishinv_dir = raw_dir / "fishinv"
-    megafauna_dir = raw_dir / "megafauna"
-
-    if Path(images_dir).exists() and any(Path(images_dir).iterdir()):
-        print("Images already merged")
+    images_already_merged = Path(images_dir).exists() and any(Path(images_dir).iterdir())
+    if images_already_merged and fishinv_json.exists():
+        print("Images already merged and COCO file already built")
         return
 
+    # FishInv's class list, in the order of its data.yaml (the label files store
+    # the index, not the name).
     fishinv_categories = [
         {"id": 0, "name": "bolbometopon_muricatum"},
         {"id": 1, "name": "chaetodontidae"},
@@ -202,76 +298,21 @@ def create_coco_datasets():
         {"id": 14, "name": "lobster"},
     ]
 
-    megafauna_categories = [
-        {"id": 0, "name": "ray"},
-        {"id": 1, "name": "shark"},
-        {"id": 2, "name": "turtle"},
-    ]
-
-    if fishinv_dir.exists():
-        merge_files(str(fishinv_dir), "fishinv", images_dir, labels_dir)
-    if megafauna_dir.exists():
-        merge_files(str(megafauna_dir), "megafauna", images_dir, labels_dir)
-
-    fishinv_json = raw_dir / "fishinv_coco.json"
-    megafauna_json = raw_dir / "megafauna_coco.json"
-
+    merge_files(str(raw_dir / "fishinv"), images_dir, labels_dir)
     convert_to_coco(images_dir, labels_dir, str(fishinv_json), fishinv_categories)
-    convert_to_coco(images_dir, labels_dir, str(megafauna_json), megafauna_categories)
-
-
-def merge_datasets():
-    """Merge FishInv and Megafauna COCO datasets into one."""
-    raw_dir = settings.raw_dir / DATASET_SHORTNAME
-    fishinv_json = raw_dir / "fishinv_coco.json"
-    megafauna_json = raw_dir / "megafauna_coco.json"
-    merged_json = raw_dir / "annotations.json"
-
-    if merged_json.exists():
-        print("Merged annotations already exist")
-        return
-
-    with open(fishinv_json, "r") as f:
-        fishinv_data = json.load(f)
-    with open(megafauna_json, "r") as f:
-        megafauna_data = json.load(f)
-
-    # Offset megafauna IDs
-    max_image_id = max(img["id"] for img in fishinv_data["images"]) + 1 if fishinv_data["images"] else 0
-    max_ann_id = max(ann["id"] for ann in fishinv_data["annotations"]) + 1 if fishinv_data["annotations"] else 0
-    max_cat_id = max(cat["id"] for cat in fishinv_data["categories"]) + 1 if fishinv_data["categories"] else 0
-
-    for img in megafauna_data["images"]:
-        img["id"] += max_image_id
-    for ann in megafauna_data["annotations"]:
-        ann["image_id"] += max_image_id
-        ann["id"] += max_ann_id
-        ann["category_id"] += max_cat_id
-    for cat in megafauna_data["categories"]:
-        cat["id"] += max_cat_id
-
-    merged = {
-        "images": fishinv_data["images"] + megafauna_data["images"],
-        "annotations": fishinv_data["annotations"] + megafauna_data["annotations"],
-        "categories": fishinv_data["categories"] + megafauna_data["categories"],
-    }
-
-    with open(merged_json, "w") as f:
-        json.dump(merged, f, indent=2)
-
-    print(f"Merged {len(merged['images'])} images, {len(merged['annotations'])} annotations")
 
 
 def processing():
     processing_dir.mkdir(parents=True, exist_ok=True)
-    create_coco_datasets()
-    merge_datasets()
+    create_coco_dataset()
 
     images_path.mkdir(parents=True, exist_ok=True)
-    copy_images_to_processing(DATASET_SHORTNAME, settings.raw_dir / DATASET_SHORTNAME / "images")
+    copy_images_to_processing(
+        DATASET_SHORTNAME, settings.raw_dir / DATASET_SHORTNAME / "fishinv_images"
+    )
 
     shutil.copy(
-        str(settings.raw_dir / DATASET_SHORTNAME / "annotations.json"),
+        str(settings.raw_dir / DATASET_SHORTNAME / "fishinv_annotations.json"),
         str(annotations_path),
     )
 
@@ -290,7 +331,9 @@ def processing():
 
 
 def dataset_splitting():
-    # Keep original dataset split from filename suffix
+    # Keep original dataset split from filename suffix. No FishInv basename ends
+    # in _train/_valid/_test itself, so the suffix merge_files appended is always
+    # the last "_" separated token. FishInv's own test split joins val.
     should_the_image_be_included_in_train_set = (
         lambda image_path: Path(image_path).stem.split("_")[-1] == "train"
     )
@@ -301,8 +344,8 @@ def dataset_splitting():
     val_dataset_path = (
         settings.processed_dir / f"{DATASET_SHORTNAME}{settings.val_dataset_suffix}"
     )
-    train_dataset_path.mkdir(parents=True)
-    val_dataset_path.mkdir(parents=True)
+    train_dataset_path.mkdir(parents=True, exist_ok=True)
+    val_dataset_path.mkdir(parents=True, exist_ok=True)
 
     split_coco_dataset_into_train_validation(
         images_path,

@@ -1,10 +1,14 @@
+# draws boxes on a handful of images from every dataset in data/processing so we can
+# eyeball whether the annotations actually landed where the fish are
+# usage: python inspect_samples.py --n 15
+
 import argparse
 import json
 import random
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
+matplotlib.use("Agg") # no display on the cluster
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from PIL import Image
@@ -12,6 +16,7 @@ from PIL import Image
 PROCESSING_DIR = Path("./data/processing")
 OUT_ROOT = Path("./inspection")
 
+# in preference order, the most processed json first
 CANDIDATE_FILENAMES = [
     "annotations_coco_compressed.json",
     "compressed_annotations.json",
@@ -25,6 +30,7 @@ def find_coco_file(dataset_dir: Path):
         p = dataset_dir / name
         if p.exists():
             return p
+    # nothing we know by name, so go fishing
     for pattern in ("*compressed*.json", "*coco*.json", "*.json"):
         matches = sorted(dataset_dir.glob(pattern))
         if matches:
@@ -36,7 +42,8 @@ def find_image_path(dataset_dir: Path, file_name: str):
     dataset_name = dataset_dir.name
     raw_dir = Path("data/raw") / dataset_name
 
-    # candidate filenames
+    # the same name shows up with and without the dataset prefix depending on how
+    # far through processing the dataset got, so try it every way
     base = Path(file_name).name
     prefixed = f"{dataset_name}_{base}"
     stripped = base
@@ -58,6 +65,7 @@ def find_image_path(dataset_dir: Path, file_name: str):
             if p.exists():
                 return p
 
+    # last resort, walk the whole tree looking for the basename
     for root in (dataset_dir, raw_dir):
         if root.exists():
             matches = list(root.rglob(base))
@@ -101,13 +109,13 @@ def process_dataset(name: str, dataset_dir: Path, n: int, n_empty: int, rng):
         print(f"[skip] {name}: no images in {coco_path.name}")
         return
 
-    # group boxes by image_id
     boxes_by_img = {}
     for a in annotations:
         bbox = a.get("bbox")
         if bbox and len(bbox) >= 4:
             boxes_by_img.setdefault(a["image_id"], []).append(bbox[:4])
 
+    # draw a few of the empty ones too, that's where the label problems hide
     img_by_id = {img["id"]: img for img in images}
     annotated_ids = [i for i in boxes_by_img if i in img_by_id]
     empty_ids = [img["id"] for img in images if img["id"] not in boxes_by_img]
@@ -120,8 +128,8 @@ def process_dataset(name: str, dataset_dir: Path, n: int, n_empty: int, rng):
     out_dir = OUT_ROOT / name
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[{name}] {len(annotated_ids)} annotated imgs, {len(empty_ids)} empty; "
-          f"adding {len(pick_annotated)} annotated + {len(pick_empty)} empty")
+    print(f"[{name}] {len(annotated_ids)} annotated imgs, {len(empty_ids)} empty, "
+          f"drawing {len(pick_annotated)} annotated + {len(pick_empty)} empty")
 
     saved = 0
     for idx, img_id in enumerate(pick_annotated):
@@ -149,20 +157,20 @@ def process_dataset(name: str, dataset_dir: Path, n: int, n_empty: int, rng):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=15,
-                    help="images to add per dataset, default 15")
+                    help="how many images to draw per dataset")
     ap.add_argument("--n-empty", type=int, default=3,
-                    help="zero-box images to add, default 3")
+                    help="how many zero-box images to draw on top of that")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
     if not PROCESSING_DIR.exists():
-        print(f"No {PROCESSING_DIR}. Process datasets first.")
+        print(f"no {PROCESSING_DIR}, process the datasets first")
         return
 
     rng = random.Random(args.seed)
     dataset_dirs = sorted(d for d in PROCESSING_DIR.iterdir() if d.is_dir())
     if not dataset_dirs:
-        print(f"{PROCESSING_DIR} is empty.")
+        print(f"{PROCESSING_DIR} is empty")
         return
 
     for d in dataset_dirs:

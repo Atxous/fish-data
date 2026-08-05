@@ -42,7 +42,20 @@ NMARINE_URLS = [
     "https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/2ae46860-f82a-4127-bb1f-b02e36ef6a70/attachments/2021-07-21_P3.zip"
 ]
 
-CATEGORIES_FILTER = None  # set to fish species names to drop non-fish taxa
+# Every taxon here is a fish except Buccinum undatum, the common whelk -- a sea
+# snail, and 869 of the 17,685 train boxes were teaching the detector it was a
+# fish. The two skates (Amblyraja radiata, Bathyraja spinicauda) are
+# cartilaginous fish and stay.
+CATEGORIES_FILTER = [
+    "Gadus morhua",
+    "Macrourus berglax",
+    "Hippoglossus hippoglossus",
+    "Sebastes mentella",
+    "Amblyraja radiata",
+    "Anarhichas lupus",
+    "Bathyraja spinicauda",
+    "Anarhichas denticulatus",
+]
 
 CSV_FILENAME_KEYS = ["img", "image", "filename"]
 CSV_LABEL_KEYS = ["species", "marine_class", "label", "class"]
@@ -221,7 +234,9 @@ def main():
     save_preview_image(coco_images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
     # 4. SPLIT
-    train_image_names = get_train_images_by_video(coco_images_path)
+    # set(), not list: the predicate below is a membership test run once
+    # per image, which is O(n^2) against a list (salmon is 1.39M images).
+    train_image_names = set(get_train_images_by_video(coco_images_path))
     should_include = lambda image_name: image_name in train_image_names
 
     train_dataset_path = (

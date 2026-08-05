@@ -1,0 +1,81 @@
+root: data/final
+image_size: [640, 640]
+seed: 42
+
+clip:
+  frames_before: 3
+  frames_after: 3
+  stride: 1
+
+loss_frames: annotated # annotated = loss on every labelled frame in the window, center = center only
+
+defaults:
+  modality: image
+  # null = one per annotated frame, higher repeats frames, lower subsamples
+  # scalar or per-split
+  num_samples: {train: 2000, val: 200}
+  augmentations:
+    # geometric augs get sampled once per clip so cross-frame attention stays lined up
+    - name: hflip
+      p: 0.5
+    - name: rotate90 # underwater cams point every which way, no canonical up
+      p: 0.5
+      choices: [0, 1, 2, 3]
+    - name: random_resized_crop # mild zoom in
+      p: 0.5
+      scale: [0.6, 1.0]
+      ratio: [0.8, 1.25]
+      min_visibility: 0.3 # boxes under this get dropped, not half cut
+    - name: color_jitter
+      brightness: 0.2
+      contrast: 0.2
+
+# nine datasets held out after eyeballing the GT overlays in inspection_v2/
+# commented out with the reason next to them, so putting one back is a one-liner
+datasets:
+  brackish_dataset:
+    modality: video
+    # roboflow export tacks on "_jpg.rf.<hash>" and the default
+    # last-underscore split would read that as the frame order
+    frame_pattern: '(?P<video>.+_\d+)-(?P<order>\d+)_jpg\.rf\.'
+  # boxes only here, coralscapes/deepfish polygons ignored bc rasterizing eats
+  # dataloader cpu. mask training lives in data_config_deepfish.yaml
+  # coralscapes: {}          # waiting on the coralscapes-v2 release
+  deep_vision: {}
+  deepfish:
+    modality: video
+  # f4k:                     # labels incomplete, boxes on empty water, 320x240 src
+  #   modality: video
+  fathomnet_new: {}
+  # fishclef:                # only the target species per video gets labelled
+  #   modality: video
+  fishtrac:
+    modality: video
+  fjordfish: {}
+  jedi: {}
+  kakadu: {}
+  # marine_detect: {}        # scraped documentary footage, filter calls turtles fish
+  # mft25:                   # indoor tanks and tubs, imgs and labels both rough
+  #   modality: video
+  mit_river_herring:
+    modality: video
+  nmarine:
+    modality: video
+  # noaa_fitw: {}            # labels incomplete, obvious rockfish left unboxed
+  noaa_puget: {}
+  obsea: {}
+  # orange_chromide: {}      # dense tank footage, boxes loose, offset, missing
+  pomerfish:
+    modality: video
+  # project_natick:          # 80% of imgs unboxed, rest ambiguous hull streaks
+  #   modality: video
+  # roboflow_fish: {}        # stock imagery, schooling shots only partly boxed
+  salmon_computer_vision:
+    modality: video
+  torsi: {}
+  viame_fishtrack:
+    modality: video
+  whoi_caribbean_reef_fish:
+    modality: video
+  zebrafish:
+    modality: video

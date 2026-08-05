@@ -21,7 +21,9 @@ from tqdm import tqdm
 
 from datasets.settings import Settings
 from datasets.utils import (
+    download_file,
     extract_downloaded_file,
+    CompressionType,
     split_coco_dataset_into_train_validation,
     compress_annotations_to_single_category,
     convert_coco_annotations_from_0_indexed_to_1_indexed,
@@ -44,14 +46,46 @@ images_path = processing_dir / "JPEGImages"
 raw_data_dir = settings.raw_dir / DATASET_SHORTNAME / "f4k_detection_tracking"
 input_images_dir = settings.raw_dir / DATASET_SHORTNAME / "coco"
 
+# The dataset (perceivelab / UniCT, https://github.com/perceivelab/f4k-detection-and-tracking)
+# is shared via a UniCT OneDrive link. The plain share URL 403s for anonymous
+# clients, but the download.aspx?share=<token> endpoint serves the ~372MB zip
+# directly. Token is the id from https://bit.ly/f4k-detection-tracking.
+F4K_DOWNLOAD_URL = (
+    "https://studentiunict-my.sharepoint.com/personal/simone_palazzo_unict_it/"
+    "_layouts/15/download.aspx?share=EUj8ONQ7KhJEnld2Y53t_dYBqXl9HN35-cfVpEc84PDF4A"
+)
+
+
+def download_data():
+    """Download and extract the F4K detection/tracking zip into
+    data/raw/f4k/f4k_detection_tracking/. The archive is flat: gt_<id>.flv
+    videos alongside matching gt_<id>.xml ground-truth files."""
+    dataset_dir = settings.raw_dir / DATASET_SHORTNAME
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+
+    if raw_data_dir.exists() and any(raw_data_dir.glob("gt_*.flv")):
+        print("F4K raw data already present, skipping download.")
+        return
+
+    zip_path = dataset_dir / "f4k_detection_tracking.zip"
+    if not zip_path.exists():
+        download_file(F4K_DOWNLOAD_URL, zip_path)
+    raw_data_dir.mkdir(parents=True, exist_ok=True)
+    # extract_downloaded_file removes the zip once extracted.
+    extract_downloaded_file(zip_path, raw_data_dir, CompressionType.ZIP)
+
 
 def find_all_videos(path):
-    """Find all video files in the given path."""
+    """Return the numeric ids of every gt_<id>.flv video (e.g. '106').
+
+    The id (not 'gt_106') is what downstream naming/splitting expects: frames
+    are saved as video_gt_<id>_frame_<n> and the split reads stem.split('_')[3].
+    """
     videos = []
     for filename in os.listdir(path):
-        if filename.endswith(".mp4"):
-            videos.append(filename.removesuffix(".mp4"))
-    return videos
+        if filename.startswith("gt_") and filename.endswith(".flv"):
+            videos.append(filename[len("gt_"):-len(".flv")])
+    return sorted(videos, key=int)
 
 
 def get_all_categories():
@@ -135,16 +169,13 @@ def extract_keyframes(label_path, video_path, video_name, output_dir, category_i
 
 
 def extract_data():
-    """Extract the zip file and process videos into frames with COCO annotations."""
-    zip_path = settings.raw_dir / DATASET_SHORTNAME / "f4k_detection_tracking.zip"
-    if zip_path.exists():
-        extract_downloaded_file(zip_path, settings.raw_dir / DATASET_SHORTNAME)
+    """Process the F4K videos into keyframes with COCO annotations.
 
+    The raw archive is flat (gt_<id>.flv + gt_<id>.xml directly under
+    raw_data_dir), so we read each pair from there."""
     output_dir = input_images_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    videos_dir = raw_data_dir / "videos"
-    labels_dir = raw_data_dir / "labels"
     category_id_map = get_all_categories()
 
     all_coco = {
@@ -154,10 +185,10 @@ def extract_data():
     }
     annotation_id = 1
 
-    video_names = find_all_videos(str(videos_dir))
+    video_names = find_all_videos(str(raw_data_dir))
     for video_name in tqdm(video_names, desc="Processing videos"):
-        video_path = videos_dir / f"{video_name}.mp4"
-        label_path = labels_dir / f"{video_name}.xml"
+        video_path = raw_data_dir / f"gt_{video_name}.flv"
+        label_path = raw_data_dir / f"gt_{video_name}.xml"
 
         if not label_path.exists():
             print(f"Label file not found: {label_path}")
@@ -180,7 +211,9 @@ def extract_data():
 def processing():
     processing_dir.mkdir(parents=True, exist_ok=True)
 
-    if not input_images_dir.exists():
+    # Guard on the actual COCO json, not just the dir: a stale empty coco/ dir
+    # would otherwise skip frame extraction and leave nothing to process.
+    if not (input_images_dir / "annotations_coco.json").exists():
         extract_data()
 
     images_path.mkdir(parents=True, exist_ok=True)
@@ -212,8 +245,8 @@ def dataset_splitting():
     val_dataset_path = (
         settings.processed_dir / f"{DATASET_SHORTNAME}{settings.val_dataset_suffix}"
     )
-    train_dataset_path.mkdir(parents=True)
-    val_dataset_path.mkdir(parents=True)
+    train_dataset_path.mkdir(parents=True, exist_ok=True)
+    val_dataset_path.mkdir(parents=True, exist_ok=True)
 
     split_coco_dataset_into_train_validation(
         images_path,
@@ -225,11 +258,14 @@ def dataset_splitting():
 
 
 def main():
-    # 1. DOWNLOAD + EXTRACT
-    if not raw_data_dir.exists():
+    # 1. DOWNLOAD raw videos + labels
+    download_data()
+
+    # 2. EXTRACT keyframes -> COCO (skips if already built)
+    if not (input_images_dir / "annotations_coco.json").exists():
         extract_data()
 
-    # 2. PROCESS
+    # 3. PROCESS
     processing()
 
     # 3. PREVIEW

@@ -5,8 +5,10 @@ Split logic: By deployment (train_test_split on unique deployment identifiers)
 Categories kept: All (only fish)
 
 This dataset includes count, classification, and segmentation labels; we only use
-the segmentation labels, reducing them to bounding boxes. Segmentation labels are
-stored as mask images, so we parse connected components from the images.
+the segmentation labels. Segmentation labels are stored as mask images, so we parse
+connected components from the images to get bounding boxes, and also keep each
+component's outline as a COCO polygon "segmentation" field -- so real per-instance
+masks are available, not just boxes.
 """
 
 import os
@@ -15,6 +17,7 @@ from pathlib import Path
 from typing import Set
 
 import cv2
+import numpy as np
 from skimage import measure
 from tqdm import tqdm
 from sklearn.model_selection import train_test_split
@@ -28,6 +31,7 @@ from datasets.utils import (
     add_dataset_shortname_prefix_to_image_names,
     remove_dataset_shortname_prefix_from_image_filename,
     save_preview_image,
+    mask_to_polygons,
 )
 
 
@@ -47,7 +51,9 @@ def download_data(download_path: Path):
 
 def get_boxes_from_mask_image(mask_file):
     """
-    Load a binary image, find connected components, and convert to COCO-formatted bounding boxes.
+    Load a binary image, find connected components, and convert to COCO-formatted
+    bounding boxes. Each annotation also keeps its instance's outline as a COCO
+    polygon "segmentation" field, traced from that same connected component.
     """
     mask = cv2.imread(str(mask_file), cv2.IMREAD_GRAYSCALE)
     image_id = os.path.splitext(os.path.basename(mask_file))[0]
@@ -75,6 +81,10 @@ def get_boxes_from_mask_image(mask_file):
             "area": area,
             "iscrowd": 0,
         }
+        instance_mask = (labels == region.label).astype(np.uint8)
+        segmentation = mask_to_polygons(instance_mask)
+        if segmentation:
+            annotation["segmentation"] = segmentation
         annotations.append(annotation)
 
     return annotations
@@ -119,6 +129,12 @@ def create_coco_dataset(download_path: Path, coco_dataset_file: Path):
     for image_file_abs in tqdm(valid_images):
         im_cv = cv2.imread(str(image_file_abs))
         image_id = os.path.splitext(os.path.basename(image_file_abs))[0]
+        # image files get the shortname prefix baked into their name by a
+        # previous run of add_dataset_shortname_prefix_to_image_names (this
+        # dataset processes images in place, under raw/); masks never get
+        # renamed, so strip it back off here to keep ids matched to the
+        # (always-unprefixed) mask-derived annotation image_ids.
+        image_id = remove_dataset_shortname_prefix_from_image_filename(image_id, DATASET_SHORTNAME)
         coco_data["images"].append({
             "id": image_id,
             "file_name": str(image_file_abs.relative_to(segmentation_image_base)),

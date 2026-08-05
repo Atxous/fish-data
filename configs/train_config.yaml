@@ -1,0 +1,26 @@
+model: video_mask2former
+data_config: configs/data_config.yaml
+checkpoint: facebook/mask2former-swin-tiny-coco-instance
+output_dir: runs/mask2former
+
+# segmentation = per pixel BCE + dice vs the box filled mask
+# rectangle    = stock mask2former loss (point sampled) vs the filled box
+# projection   = boxinst style, only the x/y extents have to match the box
+mask_loss: segmentation
+
+clip: # overrides the data config window, keep it small bc attention spans the whole clip
+  frames_before: 5
+  frames_after: 5
+
+epochs: 20
+batch_size: 4
+num_workers: 4
+# uncomment to eval mid-epoch too (val_step/* tags), every N optimizer steps
+# over the first eval_steps_batches val batches
+# eval_every_steps: 1000
+# eval_steps_batches: 50
+lr: 1.0e-4
+backbone_lr_factor: 0.1
+weight_decay: 0.05
+grad_clip: 1.0
+score_threshold: 0.5

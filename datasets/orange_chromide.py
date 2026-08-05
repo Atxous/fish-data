@@ -147,7 +147,9 @@ def main():
     save_preview_image(coco_images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
     # 4. SPLIT
-    train_image_names = get_train_images_with_random_splitting(coco_images_path)
+    # set(), not list: the predicate below is a membership test run once
+    # per image, which is O(n^2) against a list (salmon is 1.39M images).
+    train_image_names = set(get_train_images_with_random_splitting(coco_images_path))
     should_the_image_be_included_in_train_set = (
         lambda image_path: image_path in train_image_names
     )

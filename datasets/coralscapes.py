@@ -8,7 +8,10 @@ Manual download required: download the Parquet files from the source URL
 and place them in fish-datasets/data/raw/coralscapes/
 
 This script reads Parquet files, extracts images, converts segmentation masks
-for the "fish" category to bounding boxes, and writes COCO annotations.
+for the "fish" category to bounding boxes, and writes COCO annotations. Each
+annotation also keeps its instance's outline as a COCO polygon "segmentation"
+field (traced from the same connected component the bbox was computed from),
+so real per-instance masks are available -- not just boxes.
 Requires: pyarrow, megadetector (for create_coco_dataset)
 """
 
@@ -29,13 +32,42 @@ from datasets.utils import (
     copy_images_to_processing,
     add_dataset_shortname_prefix_to_image_names,
     save_preview_image,
+    mask_to_polygons,
 )
 
 
 DATASET_SHORTNAME = "coralscapes"
 CATEGORIES_FILTER = None
 
+# Public HuggingFace dataset (parquet shards + id2label.json).
+HF_REPO_ID = "EPFL-ECEO/coralscapes"
+
 settings = Settings()
+
+
+def download_data():
+    """Download the Coralscapes parquet shards and id2label.json from the
+    HuggingFace Hub into data/raw/coralscapes/ (the layout create_coco_dataset
+    expects: a data/ folder of parquet files plus id2label.json)."""
+    from huggingface_hub import snapshot_download
+
+    raw_dir = settings.raw_dir / DATASET_SHORTNAME
+    id2label = raw_dir / "id2label.json"
+    parquet_dir = raw_dir / "data"
+
+    if id2label.exists() and parquet_dir.exists() and any(parquet_dir.glob("*.parquet")):
+        print(f"Coralscapes raw data already present in {raw_dir}, skipping download.")
+        return
+
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading {HF_REPO_ID} parquet shards + id2label.json to {raw_dir}...")
+    snapshot_download(
+        repo_id=HF_REPO_ID,
+        repo_type="dataset",
+        local_dir=str(raw_dir),
+        allow_patterns=["data/*.parquet", "id2label.json", "label2color.json"],
+    )
+    print("Download complete.")
 
 processing_dir = settings.intermediate_dir / DATASET_SHORTNAME
 annotations_path = settings.raw_dir / DATASET_SHORTNAME / "coco/coralscapes-coco/coralscapes.json"
@@ -45,8 +77,8 @@ images_path = processing_dir / "JPEGImages"
 
 def get_bounding_boxes(mask_image, image_id, include_category_ids=None, exclude_category_id=None):
     """
-    Extract bounding boxes for specified categories from a segmentation mask.
-    Returns COCO-formatted annotation dicts.
+    Extract bounding boxes and segmentation polygons for specified categories
+    from a segmentation mask. Returns COCO-formatted annotation dicts.
     """
     mask = np.array(mask_image)
     unique_categories = np.unique(mask)
@@ -64,7 +96,8 @@ def get_bounding_boxes(mask_image, image_id, include_category_ids=None, exclude_
         labeled_mask, num_labels = measure.label(mask_binary, return_num=True, connectivity=2)
 
         for label_id in range(1, num_labels + 1):
-            y_indices, x_indices = np.where(labeled_mask == label_id)
+            instance_mask = (labeled_mask == label_id).astype(np.uint8)
+            y_indices, x_indices = np.where(instance_mask)
 
             if len(y_indices) > 0:
                 x_min, y_min = np.min(x_indices), np.min(y_indices)
@@ -79,6 +112,9 @@ def get_bounding_boxes(mask_image, image_id, include_category_ids=None, exclude_
                     'category_id': int(category_id),
                     'bbox': [int(x_min), int(y_min), int(width), int(height)]
                 }
+                segmentation = mask_to_polygons(instance_mask)
+                if segmentation:
+                    annotation['segmentation'] = segmentation
                 annotations.append(annotation)
                 annotation_index += 1
 
@@ -226,6 +262,7 @@ def dataset_splitting():
 
 def main():
     # 1. DOWNLOAD + COCO CREATION
+    download_data()
     create_coco_dataset()
 
     # 2. PROCESS

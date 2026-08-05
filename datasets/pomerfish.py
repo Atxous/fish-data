@@ -1,8 +1,7 @@
 """
 PomerFish Dataset (PomerFishObj subset)
 Source: https://zenodo.org/records/17432128  (CC BY 4.0)
-Split logic: Random (frames are from in-situ freshwater video; no public
-             per-video grouping in the COCO export, so random is the safe default)
+Split logic: By video clip (whole clips held out; see VAL_VIDEOS)
 Categories kept: All (compressed to single 'fish' category)
 """
 
@@ -15,7 +14,6 @@ from datasets.utils import (
     download_file,
     compress_annotations_to_single_category,
     add_dataset_shortname_prefix_to_image_names,
-    get_train_images_with_random_splitting,
     split_coco_dataset_into_train_validation,
     save_preview_image,
 )
@@ -23,6 +21,30 @@ from datasets.utils import (
 DATASET_SHORTNAME = "pomerfish"
 POMERFISH_URL = "https://zenodo.org/records/17432128/files/PomerFish.rar?download=1"
 CATEGORIES_FILTER = None  # all are fish/salmonids
+
+# Whole clips held out for validation: 3173 of 14989 images (21.2%) and 4373 of
+# 21267 boxes (20.6%), picked across the density range so val is not dominated
+# by one busy clip.
+#
+# This used to split frames at random. The frames come from 37 continuous
+# videos, so every one of those 37 videos landed in BOTH splits -- 98% of val
+# frames had a train frame within 25 frame numbers of the same clip, making val
+# a near-copy of train. The clip id is right there in the filename
+# (pomerfish_dataset_156_frame_000650.PNG), so grouping was always available.
+VAL_VIDEOS = {
+    "pomerfish_dataset_116",
+    "pomerfish_dataset_148",
+    "pomerfish_dataset_154",
+    "pomerfish_dataset_143",
+    "pomerfish_dataset_120",
+}
+
+
+def video_of(image_name: str) -> str:
+    """Clip id for a frame, e.g. pomerfish_dataset_140-2_frame_002448.PNG ->
+    pomerfish_dataset_140-2."""
+    return Path(image_name).name.split("_frame_")[0]
+
 
 settings = Settings()
 
@@ -106,8 +128,7 @@ def main():
 
     save_preview_image(images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
-    train_image_names = get_train_images_with_random_splitting(images_path)
-    should_include = lambda image_name: image_name in train_image_names
+    should_include = lambda image_name: video_of(image_name) not in VAL_VIDEOS
 
     train_dataset_path = (
         settings.processed_dir / f"{DATASET_SHORTNAME}{settings.train_dataset_suffix}"

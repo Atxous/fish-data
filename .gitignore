@@ -13,3 +13,15 @@ test.ipynb
 .vscode/
 venv/
 data_legacy
+# downloaded pretrained weights (yolox_s.pth etc)
+checkpoints/
+# training outputs: runs/ holds ~1.4GB of .pt checkpoints and tensorboard events
+runs/
+*.log
+pipeline_logs/
+# per-image detection dumps (~115MB); detections/contact_sheets and
+# detections/videos carry the same evidence and are kept
+detections/images/
+# the blanket __init__.py rule above would swallow the model packages
+!fishmodel/**/__init__.py
+!fishdata/__init__.py

@@ -148,7 +148,9 @@ def main():
 
     # 4. SPLIT
     raw_train_set = raw_download_path / "train"
-    train_image_names = get_list_of_cameras_to_include_in_train_set(raw_train_set)
+    # set(), not list: the predicate below is a membership test run once
+    # per image, which is O(n^2) against a list (salmon is 1.39M images).
+    train_image_names = set(get_list_of_cameras_to_include_in_train_set(raw_train_set))
     should_the_image_be_included_in_train_set = (
         lambda image_path: image_path in train_image_names
     )

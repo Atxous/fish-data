@@ -1,0 +1,27 @@
+# deepfish only. its Segmentation subset ships real per-instance polygons, so
+# use_masks trains fish shaped masks instead of the box filled rects everything
+# else gets. annotated frames are sparse so single-frame clips, not video
+root: data/final
+image_size: [640, 640]
+seed: 42
+
+clip:
+  frames_before: 1
+  frames_after: 1
+  stride: 1
+
+loss_frames: center # single-frame clips, so center is the only annotated one
+
+defaults:
+  modality: image
+  use_masks: true
+  num_samples: null # deepfish is small (~264 train / 46 val), every frame once
+  augmentations:
+    - name: hflip
+      p: 0.5
+    - name: color_jitter
+      brightness: 0.2
+      contrast: 0.2
+
+datasets:
+  deepfish: {}

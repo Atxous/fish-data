@@ -1,14 +1,13 @@
 """
 Project Natick Dataset
 Source: https://github.com/microsoft/Project_Natick_Analysis/releases/download/annotated_data/data_release.zip
-Split logic: Random (all images from same camera, location, and datetime)
-Categories kept: Fish, Squid
+Split logic: Contiguous frame blocks (all images from same camera, location, datetime)
+Categories kept: Fish (Squid = arrow worms, dropped)
 
 Pascal VOC format annotations converted to COCO format.
 """
 
 import os
-import random
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from datasets.utils import (
     extract_downloaded_file,
     compress_annotations_to_single_category,
     split_coco_dataset_into_train_validation,
+    get_train_images_by_contiguous_blocks,
     convert_coco_annotations_from_0_indexed_to_1_indexed,
     add_dataset_shortname_prefix_to_image_names,
     save_preview_image,
@@ -38,7 +38,11 @@ def remove_empty_annotations(annotations_dir):
 
 DATASET_SHORTNAME = "project_natick"
 DATA_URL = "https://github.com/microsoft/Project_Natick_Analysis/releases/download/annotated_data/data_release.zip"
-CATEGORIES_FILTER = ["Fish", "Squid"]
+# "Squid" is the source's label for the arrow worms named in the subset folder
+# (fish_arrow_worms_annotation) -- long translucent filaments, not fish. It was
+# half of every box here (149 Squid vs 144 Fish), so the dataset was teaching
+# the detector that drifting filaments are fish.
+CATEGORIES_FILTER = ["Fish"]
 
 settings = Settings()
 
@@ -78,12 +82,10 @@ def download_data(data_dir: Path):
 
 
 def get_list_of_cameras_to_include_in_train_set(image_folder: Path) -> list[str]:
-    # Split the images randomly as all are from the same camera, location and datetime
-    all_images = list(image_folder.glob("*.jpg"))
-    train_ratio = 1 - settings.train_val_split_ratio
-    train_size = int(len(all_images) * train_ratio)
-    train_images = random.sample(all_images, train_size)
-    return [image.name for image in train_images]
+    # Every frame is the same camera, location and datetime -- one continuous
+    # clip. Splitting it per-image at random put 91% of val frames directly next
+    # to a train frame, so hold out contiguous blocks of frames instead.
+    return get_train_images_by_contiguous_blocks(image_folder)
 
 
 def main():
@@ -136,7 +138,9 @@ def main():
     save_preview_image(coco_images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
     # 4. SPLIT
-    train_image_names = get_list_of_cameras_to_include_in_train_set(coco_images_path)
+    # set(), not list: the predicate below is a membership test run once
+    # per image, which is O(n^2) against a list (salmon is 1.39M images).
+    train_image_names = set(get_list_of_cameras_to_include_in_train_set(coco_images_path))
     should_the_image_be_included_in_train_set = (
         lambda image_path: image_path in train_image_names
     )

@@ -9,3 +9,13 @@ kagglehub==0.3.11
 tqdm==4.67.0
 scikit-learn==1.5.2
 roboflow==1.1.49
+huggingface_hub==1.20.1
+pyarrow==25.0.0
+tensorboard
+# bundles a static ffmpeg with libx264. opencv's own ffmpeg has no software
+# H.264 encoder, so cv2.VideoWriter silently writes FMP4, which browsers and
+# notebook viewers will not play
+imageio
+imageio-ffmpeg
+# pinned: a bare "torchvision" pulls a newer torch over the env's 2.11.0+cu128
+torchvision==0.26.0

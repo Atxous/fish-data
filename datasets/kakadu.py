@@ -1,7 +1,7 @@
 """
 KakaduFishAI Dataset
 Source: Manual download required
-Split logic: Random (no location/camera grouping available)
+Split logic: Contiguous frame blocks (no location/camera grouping available)
 Categories kept: All (all are fish)
 
 Manual download required: place the dataset in fish-datasets/data/raw/kakadu/
@@ -17,7 +17,7 @@ from datasets.utils import (
     split_coco_dataset_into_train_validation,
     copy_images_to_processing,
     add_dataset_shortname_prefix_to_image_names,
-    get_train_images_with_random_splitting,
+    get_train_images_by_contiguous_blocks,
     save_preview_image,
     download_file,
     extract_downloaded_file,
@@ -122,8 +122,11 @@ def annotations_processing():
 
 
 def dataset_splitting():
-    # Random splitting
-    train_image_names = get_train_images_with_random_splitting(coco_images_path)
+    # kakadu_0.jpg ... kakadu_44111 is one continuous sequence, so a random
+    # per-image split put 96% of val frames next to a train frame.
+    # set(), not list: the predicate below is a membership test run once
+    # per image, which is O(n^2) against a list (salmon is 1.39M images).
+    train_image_names = set(get_train_images_by_contiguous_blocks(coco_images_path))
     should_the_image_be_included_in_train_set = (
         lambda image_path: image_path in train_image_names
     )

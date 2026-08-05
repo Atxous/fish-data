@@ -26,7 +26,7 @@ from datasets.utils import (
 import sys
 
 
-DATASET_SHORTNAME = "fathomnet"
+DATASET_SHORTNAME = "fathomnet_new"
 CATEGORIES_FILTER = None
 
 settings = Settings()
@@ -85,12 +85,18 @@ def download_data(data_dir: Path):
     return annotations_path, images_path
 
 
-def get_list_of_images_to_include_in_train_set(image_folder: Path) -> list[str]:
-    all_images = list(image_folder.glob("*.png"))
+def get_list_of_images_to_include_in_train_set(image_folder: Path) -> set[str]:
+    # FathomNet images are a mix of .jpg (~91%) and .png (~9%); globbing only
+    # "*.png" sent every jpg to validation. Include all image extensions and
+    # return a set so the per-image membership test in the split is O(1)
+    # (a list membership test over ~160k names is O(n^2) across 200k images).
+    image_exts = {".png", ".jpg", ".jpeg"}
+    all_images = [p for p in image_folder.iterdir() if p.suffix.lower() in image_exts]
     train_ratio = 1 - settings.train_val_split_ratio
     train_size = int(len(all_images) * train_ratio)
+    random.seed(settings.random_state)
     train_images = random.sample(all_images, train_size)
-    return [image.name for image in train_images]
+    return {image.name for image in train_images}
 
 
 def main():
@@ -129,8 +135,8 @@ def main():
     val_dataset_path = (
         settings.processed_dir / f"{DATASET_SHORTNAME}{settings.val_dataset_suffix}"
     )
-    train_dataset_path.mkdir(parents=True)
-    val_dataset_path.mkdir(parents=True)
+    train_dataset_path.mkdir(parents=True, exist_ok=True)
+    val_dataset_path.mkdir(parents=True, exist_ok=True)
 
     split_coco_dataset_into_train_validation(
         raw_images_path,

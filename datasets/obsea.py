@@ -1,10 +1,12 @@
 """
 OBSEA Coastal Fish Dataset
 Source: Zenodo (CC BY) — OBSEA underwater observatory, NW Mediterranean
-Split logic: Random (time-lapse from fixed cameras; see note on date-based split)
+Split logic: By capture day (every fifth day held out; see get_val_capture_days)
 Categories kept: All fish species (compressed to single 'fish' category)
 """
 
+import json
+import re
 from pathlib import Path
 
 import supervision as sv
@@ -15,14 +17,25 @@ from datasets.utils import (
     extract_downloaded_file,
     compress_annotations_to_single_category,
     add_dataset_shortname_prefix_to_image_names,
-    get_train_images_with_random_splitting,
     split_coco_dataset_into_train_validation,
     save_preview_image,
 )
 
 DATASET_SHORTNAME = "obsea"
 OBSEA_URL = "https://zenodo.org/records/14888440/files/obsea_split_YOLO.zip?download=1"
-CATEGORIES_FILTER = None  # all are fish
+# Not all 23 source classes are fish: "Diver" (693 boxes) and "Octopus vulgaris"
+# (108) were being relabelled as fish. Divers are the worst of it -- 169 of the
+# 312 boxes covering more than a quarter of their frame are divers, and the
+# eight largest boxes in train are full-frame close-ups of a wetsuit. Rays
+# (Myliobatidae) and moray (Muraena helena) are fish and stay.
+CATEGORIES_FILTER = [
+    "Chromis chromis", "Coris julis", "Dactylopterus volitans", "Dentex dentex",
+    "Diplodus cervinus", "Diplodus puntazzo", "Diplodus sargus", "Diplodus vulgaris",
+    "Epinephelus costae", "Epinephelus marginatus", "Mullus surmuletus",
+    "Muraena helena", "Myliobatidae", "Oblada melanura", "Parablennius gattorugine",
+    "Sarpa salpa", "Sciaena umbra", "Seriola dumerili", "Serranus cabrilla",
+    "Sparus aurata", "Symphodus mediterraneus",
+]
 
 IMAGES_SUBDIR = "images"
 LABELS_SUBDIR = "labels"
@@ -89,6 +102,42 @@ def convert_yolo_to_coco(root: Path):
         merged = ds if merged is None else sv.DetectionDataset.merge([merged, ds])
     merged.as_coco(str(coco_images_path), str(coco_annotations_path))
 
+def capture_day(image_name: str) -> str:
+    """Capture day for a frame, used as the split group.
+
+    Filenames are not uniform: most are 20240318-220036-IPC608_8B64_165.jpg, but
+    the archive also carries 2023-10-16_Mero_frame6.jpg, captura_cam2160923130043
+    (a yymmdd stamp) and OBSEA_2_frame70.jpg clips with no date at all. The last
+    of those fall back to the clip name, which groups them just as well.
+    """
+    name = Path(image_name).name
+    match = re.search(r"(20\d{2})[-_]?(\d{2})[-_]?(\d{2})", name)
+    if match:
+        return "".join(match.groups())
+    match = re.search(r"captura_cam\d?(\d{2})(\d{2})(\d{2})", name)
+    if match:
+        return "20" + "".join(match.groups())
+    return name.split("_frame")[0]
+
+
+def get_val_capture_days(annotations_path: Path) -> set:
+    """Every fifth capture day, held out whole.
+
+    This replaced a random per-image split. OBSEA is a fixed cabled observatory
+    shooting time-lapse, so consecutive frames are near-identical; splitting
+    images at random put 60% of val frames directly next to a train frame and
+    made val a near-copy of train. Holding out whole days keeps the two sides
+    temporally separated.
+
+    Offset 2 of 5 is picked because it lands closest to the configured 20% ratio
+    (20.7% of images, 19.9% of boxes); the other offsets range from 15% to 32%.
+    """
+    with open(annotations_path, "r") as f:
+        coco_data = json.load(f)
+    days = sorted({capture_day(image["file_name"]) for image in coco_data["images"]})
+    return {day for index, day in enumerate(days) if index % 5 == 2}
+
+
 def main():
     raw_download_path = settings.raw_dir / DATASET_SHORTNAME
     download_data(raw_download_path)
@@ -106,8 +155,9 @@ def main():
 
     save_preview_image(coco_images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
-    train_image_names = get_train_images_with_random_splitting(coco_images_path)
-    should_include = lambda image_name: image_name in train_image_names
+    val_days = get_val_capture_days(compressed_annotations_path)
+    print(f"Holding out {len(val_days)} capture days for validation")
+    should_include = lambda image_name: capture_day(image_name) not in val_days
 
     train_dataset_path = (
         settings.processed_dir / f"{DATASET_SHORTNAME}{settings.train_dataset_suffix}"

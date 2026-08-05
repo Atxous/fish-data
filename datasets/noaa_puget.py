@@ -1,15 +1,12 @@
 """
 NOAA Puget Sound Nearshore Fish Dataset
 Source: https://storage.googleapis.com/public-datasets-lila/noaa-psnf/
-Split logic: By camera (train_test_split on unique camera identifiers)
+Split logic: By deployment location (three of the ten locations held out)
 Categories kept: fish
 """
 
 import json
 from pathlib import Path
-from typing import Set
-
-from sklearn.model_selection import train_test_split
 
 from datasets.settings import Settings
 from datasets.utils import (
@@ -20,7 +17,6 @@ from datasets.utils import (
     split_coco_dataset_into_train_validation,
     add_dataset_shortname_prefix_to_image_names,
     convert_coco_annotations_from_0_indexed_to_1_indexed,
-    remove_dataset_shortname_prefix_from_image_filename,
     save_preview_image,
 )
 
@@ -68,24 +64,37 @@ def download_data(data_dir: Path):
     extract_downloaded_file(annotations_path_zip, data_dir, CompressionType.ZIP)
 
 
-def get_unique_camera_names(image_folder: Path) -> Set:
-    camera_names = set()
-    for image_path in image_folder.glob("*.jpg"):
-        camera_name = remove_dataset_shortname_prefix_from_image_filename(
-            image_path.stem, DATASET_SHORTNAME
-        ).split("_")[2]
-        camera_names.add(camera_name)
-    return camera_names
+# Deployment locations held out for validation. Three of the ten locations in
+# the raw COCO, chosen to land near the configured 20% val ratio:
+# 7053 + 6131 + 2920 = 16104 of 77689 images (20.7%), 9869 of 56158 boxes.
+#
+# This used to split on filename token [2], described as a "camera". It is not a
+# camera -- filenames look like SD11_227_6_26_2017_1_73.73.jpg, so token [2] is
+# the MONTH of the capture date. That yielded 7 groups (months 3-8, with August
+# present as both "8" and "08") and put months {5, 08} in val: 3456 images
+# carrying just 126 boxes, a 96.4% empty val set that could not measure a
+# detector. Worse, the group list came from a set(), so its iteration order --
+# and therefore the split itself -- changed with PYTHONHASHSEED regardless of
+# random_state; observed val fractions ranged from 5% to 53% across seeds.
+#
+# Listing the held-out locations explicitly keeps the split deterministic and
+# reviewable, which train_test_split over a set() never was.
+VAL_LOCATIONS = {
+    "loc_bcb89731-1207-11ed-9917-5cf3706028c2",
+    "loc_bca6b86b-1207-11ed-b9f9-5cf3706028c2",
+    "loc_bcc8a0b0-1207-11ed-b5a0-5cf3706028c2",
+}
 
 
-def get_list_of_cameras_to_include_in_train_set(image_folder: Path) -> list[str]:
-    camera_names = list(get_unique_camera_names(image_folder))
-    train_camera_names, _ = train_test_split(
-        list(camera_names),
-        test_size=settings.train_val_split_ratio,
-        random_state=settings.random_state,
-    )
-    return train_camera_names
+def get_location_by_filename(annotations_path: Path) -> dict:
+    """Map image file name -> deployment location id, from the COCO 'location'
+    field the raw NOAA export carries on every image record."""
+    with open(annotations_path, "r") as f:
+        coco_data = json.load(f)
+    return {
+        Path(image["file_name"]).name: image.get("location")
+        for image in coco_data["images"]
+    }
 
 
 def main():
@@ -126,13 +135,11 @@ def main():
     save_preview_image(raw_images_path, compressed_annotations_path, DATASET_SHORTNAME)
 
     # 4. SPLIT
-    train_camera_names = get_list_of_cameras_to_include_in_train_set(raw_images_path)
-    print(f"Train camera names: {train_camera_names}")
+    location_by_filename = get_location_by_filename(compressed_annotations_path)
+    print(f"Held-out validation locations: {sorted(VAL_LOCATIONS)}")
     should_the_image_be_included_in_train_set = (
-        lambda image_name: remove_dataset_shortname_prefix_from_image_filename(
-            image_name, DATASET_SHORTNAME
-        ).split("_")[2]
-        in train_camera_names
+        lambda image_name: location_by_filename.get(Path(image_name).name)
+        not in VAL_LOCATIONS
     )
 
     train_dataset_path = (

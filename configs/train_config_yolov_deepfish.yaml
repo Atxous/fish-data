@@ -1,0 +1,34 @@
+# yolov (yolox-s + cross frame attention) on deepfish, the small known-good set
+# boxes only, the masks in the data config get ignored
+model: yolov
+data_config: configs/data_config_deepfish.yaml
+output_dir: runs/deepfish_yolov
+
+yolov:
+  # name (grabs megvii's coco ckpt into checkpoints/), url, or local path
+  # leave it out to train from scratch, way slower
+  pretrained: yolox_s
+  depth: 0.33 # 0.33/0.5 is what yolox_s.pth expects
+  width: 0.5  # change either and the weights won't fit
+  num_proposals: 30 # they attend to each other across the clip, cost ~ (proposals*clip)^2
+  heads: 4
+  sim_thresh: 0.75 # cosine sim needed before one proposal pools into another
+  pre_nms: 0.75 # first stage nms iou, loose on purpose, aggregation wants several views
+  pre_topk: 750 # anchors fed into that nms, ranked by objectness
+  nms_threshold: 0.5
+  max_detections: 300 # cap per frame after nms, evaluate() predicts at 0.0 for mAP
+
+# yolov needs neighbours to aggregate but deepfish frames are labelled
+# independently, so they're context only, loss lands on the center frame
+clip:
+  frames_before: 1
+  frames_after: 1
+
+epochs: 30
+batch_size: 4
+num_workers: 4
+lr: 1.0e-4 # adamw finetune of a coco detector, under yolox's sgd recipe
+backbone_lr_factor: 0.1 # backbone at a tenth of that
+weight_decay: 0.05
+grad_clip: 1.0
+score_threshold: 0.3 # score is obj * refined class, so a mid threshold acts like any 1-stage detector
