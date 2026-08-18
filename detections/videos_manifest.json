@@ -1,0 +1,156 @@
+[
+  {
+    "dataset": "pomerfish",
+    "mp4": "detections/videos/pomerfish/pomerfish_dataset_116_frame_000000.mp4",
+    "gif": null,
+    "strip": "detections/videos/pomerfish/pomerfish_dataset_116_frame_000000_strip.png",
+    "n_frames": 1323,
+    "video_id": "pomerfish_dataset_116_frame_000000",
+    "frames_with_pred": 1184,
+    "total_pred": 1996,
+    "total_gt": 2028
+  },
+  {
+    "dataset": "pomerfish",
+    "mp4": "detections/videos/pomerfish/pomerfish_dataset_143_frame_000000.mp4",
+    "gif": "detections/videos/pomerfish/pomerfish_dataset_143_frame_000000.gif",
+    "strip": "detections/videos/pomerfish/pomerfish_dataset_143_frame_000000_strip.png",
+    "n_frames": 270,
+    "video_id": "pomerfish_dataset_143_frame_000000",
+    "frames_with_pred": 267,
+    "total_pred": 497,
+    "total_gt": 500
+  },
+  {
+    "dataset": "pomerfish",
+    "mp4": "detections/videos/pomerfish/pomerfish_dataset_140-2_frame_000000.mp4",
+    "gif": null,
+    "strip": "detections/videos/pomerfish/pomerfish_dataset_140-2_frame_000000_strip.png",
+    "n_frames": 988,
+    "video_id": "pomerfish_dataset_140-2_frame_000000",
+    "frames_with_pred": 986,
+    "total_pred": 2008,
+    "total_gt": 2009
+  },
+  {
+    "dataset": "brackish_mot",
+    "mp4": "detections/videos/brackish_mot/brackish_mot_brackishMOT-98_000001.mp4",
+    "gif": "detections/videos/brackish_mot/brackish_mot_brackishMOT-98_000001.gif",
+    "strip": "detections/videos/brackish_mot/brackish_mot_brackishMOT-98_000001_strip.png",
+    "n_frames": 230,
+    "video_id": "brackish_mot_brackishMOT-98_000001",
+    "frames_with_pred": 185,
+    "total_pred": 1799,
+    "total_gt": 1922
+  },
+  {
+    "dataset": "brackish_mot",
+    "mp4": "detections/videos/brackish_mot/brackish_mot_brackishMOT-55_000001.mp4",
+    "gif": "detections/videos/brackish_mot/brackish_mot_brackishMOT-55_000001.gif",
+    "strip": "detections/videos/brackish_mot/brackish_mot_brackishMOT-55_000001_strip.png",
+    "n_frames": 256,
+    "video_id": "brackish_mot_brackishMOT-55_000001",
+    "frames_with_pred": 216,
+    "total_pred": 2958,
+    "total_gt": 2936
+  },
+  {
+    "dataset": "deepfish",
+    "mp4": "detections/videos/deepfish/deepfish_7482_F2_f000040.mp4",
+    "gif": "detections/videos/deepfish/deepfish_7482_F2_f000040.gif",
+    "strip": "detections/videos/deepfish/deepfish_7482_F2_f000040_strip.png",
+    "n_frames": 42,
+    "video_id": "deepfish_7482_F2_f000040",
+    "frames_with_pred": 42,
+    "total_pred": 77,
+    "total_gt": 80
+  },
+  {
+    "dataset": "nmarine",
+    "mp4": "detections/videos/nmarine/nmarine_136_20210719_095334_frame000001.mp4",
+    "gif": null,
+    "strip": "detections/videos/nmarine/nmarine_136_20210719_095334_frame000001_strip.png",
+    "n_frames": 819,
+    "video_id": "nmarine_136_20210719_095334_frame000001",
+    "frames_with_pred": 317,
+    "total_pred": 346,
+    "total_gt": 964
+  },
+  {
+    "dataset": "zebrafish",
+    "mp4": "detections/videos/zebrafish/zebrafish_Vid2_0001.mp4",
+    "gif": null,
+    "strip": "detections/videos/zebrafish/zebrafish_Vid2_0001_strip.png",
+    "n_frames": 1138,
+    "video_id": "zebrafish_Vid2_0001",
+    "frames_with_pred": 1138,
+    "total_pred": 3357,
+    "total_gt": 3414
+  },
+  {
+    "dataset": "viame_fishtrack",
+    "mp4": "detections/videos/viame_fishtrack/PIFSC-MOUSS-Onaga3_20170310.234549.371.032460.mp4",
+    "gif": null,
+    "strip": "detections/videos/viame_fishtrack/PIFSC-MOUSS-Onaga3_20170310.234549.371.032460_strip.png",
+    "n_frames": 721,
+    "video_id": "PIFSC-MOUSS-Onaga3_20170310.234549.371.032460",
+    "frames_with_pred": 721,
+    "total_pred": 1812,
+    "total_gt": 3081
+  },
+  {
+    "dataset": "whoi_caribbean_reef_fish",
+    "mp4": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Nov2018_FishSurveys_WS__Tektite__P1010003_0m_18s__frame_000.mp4",
+    "gif": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Nov2018_FishSurveys_WS__Tektite__P1010003_0m_18s__frame_000.gif",
+    "strip": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Nov2018_FishSurveys_WS__Tektite__P1010003_0m_18s__frame_000_strip.png",
+    "n_frames": 90,
+    "video_id": "whoi_caribbean_reef_fish_Nov2018_FishSurveys_WS__Tektite__P1010003_0m_18s__frame_000",
+    "frames_with_pred": 90,
+    "total_pred": 1888,
+    "total_gt": 5429
+  },
+  {
+    "dataset": "coralscapes",
+    "mp4": "detections/videos/coralscapes/coralscapes_site30_000001_016044_leftImg8bit.mp4",
+    "gif": "detections/videos/coralscapes/coralscapes_site30_000001_016044_leftImg8bit.gif",
+    "strip": "detections/videos/coralscapes/coralscapes_site30_000001_016044_leftImg8bit_strip.png",
+    "n_frames": 133,
+    "video_id": "coralscapes_site30_000001_016044_leftImg8bit",
+    "frames_with_pred": 54,
+    "total_pred": 123,
+    "total_gt": 600
+  },
+  {
+    "dataset": "whoi_caribbean_reef_fish",
+    "mp4": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__TEK10mTransects060716__P6070004_0m_22s__frame_000.mp4",
+    "gif": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__TEK10mTransects060716__P6070004_0m_22s__frame_000.gif",
+    "strip": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__TEK10mTransects060716__P6070004_0m_22s__frame_000_strip.png",
+    "n_frames": 90,
+    "video_id": "whoi_caribbean_reef_fish_Summer2016__TEK10mTransects060716__P6070004_0m_22s__frame_000",
+    "frames_with_pred": 90,
+    "total_pred": 1384,
+    "total_gt": 4667
+  },
+  {
+    "dataset": "whoi_caribbean_reef_fish",
+    "mp4": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__Yawzi30mTransects060816__P6080008_1m_0s__frame_000.mp4",
+    "gif": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__Yawzi30mTransects060816__P6080008_1m_0s__frame_000.gif",
+    "strip": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_Summer2016__Yawzi30mTransects060816__P6080008_1m_0s__frame_000_strip.png",
+    "n_frames": 90,
+    "video_id": "whoi_caribbean_reef_fish_Summer2016__Yawzi30mTransects060816__P6080008_1m_0s__frame_000",
+    "frames_with_pred": 83,
+    "total_pred": 1810,
+    "total_gt": 4481
+  },
+  {
+    "dataset": "whoi_caribbean_reef_fish",
+    "mp4": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_May2023_FishSurveys__JS230509__P5090349_0m_9s__frame_000.mp4",
+    "gif": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_May2023_FishSurveys__JS230509__P5090349_0m_9s__frame_000.gif",
+    "strip": "detections/videos/whoi_caribbean_reef_fish/whoi_caribbean_reef_fish_May2023_FishSurveys__JS230509__P5090349_0m_9s__frame_000_strip.png",
+    "n_frames": 90,
+    "video_id": "whoi_caribbean_reef_fish_May2023_FishSurveys__JS230509__P5090349_0m_9s__frame_000",
+    "frames_with_pred": 90,
+    "total_pred": 1605,
+    "total_gt": 3017
+  }
+]
